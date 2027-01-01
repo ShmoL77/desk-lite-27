@@ -39,7 +39,7 @@ p{line-height:1.7;color:#425c7a;font-size:15px;margin:16px auto 0}button{margin:
   const bytes=Uint8Array.from(atob(code.replaceAll('-','+').replaceAll('_','/')+'='),s=>s.charCodeAt(0))
   const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
   // 跨地区连接有时会在传输中断开。把已收到的字节留在内存，只重取缺失部分。
-  const size=1267272,dst=new Uint8Array(size),step=128*1024,active=new Set()
+  const size=1273651,dst=new Uint8Array(size),step=128*1024,active=new Set()
   let next=0,total=0,whole=false,stopping=false,fullReader=false
   const paint=()=>{
    const pct=Math.min(100,Math.floor(total*100/size))
@@ -58,7 +58,7 @@ p{line-height:1.7;color:#425c7a;font-size:15px;margin:16px auto 0}button{margin:
      const renew=()=>{clearTimeout(timer);timer=setTimeout(()=>abort.abort(),15000)}
      try{
       renew()
-      const r=await fetch('./demo-d5c719c480ea78c2.bin',{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,headers:{Range:'bytes='+pos+'-'+last}})
+      const r=await fetch('./demo-f60127713ec17ed8.bin',{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,headers:{Range:'bytes='+pos+'-'+last}})
       if(r.status===200){
        if(fullReader){abort.abort();return}
        fullReader=true
