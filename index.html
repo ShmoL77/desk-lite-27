@@ -38,13 +38,62 @@ p{line-height:1.7;color:#425c7a;font-size:15px;margin:16px auto 0}button{margin:
  try{
   const bytes=Uint8Array.from(atob(code.replaceAll('-','+').replaceAll('_','/')+'='),s=>s.charCodeAt(0))
   const key=await crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['decrypt'])
-  const r=await fetch('./demo-d5c719c480ea78c2.bin',{credentials:'omit',referrerPolicy:'no-referrer'})
-  if(!r.ok)throw Error('download')
-  const reader=r.body.getReader(),parts=[]
-  let total=0
-  for(;;){const block=await reader.read();if(block.done)break;parts.push(block.value);total+=block.value.length;bar.value=Math.min(92,6+86*total/1267272)}
-  if(total!==1267272)throw Error('download')
-  const buf=await new Blob(parts).arrayBuffer()
+  // 跨地区连接有时会在传输中断开。把已收到的字节留在内存，只重取缺失部分。
+  const size=1267272,dst=new Uint8Array(size),step=128*1024,active=new Set()
+  let next=0,total=0,whole=false,stopping=false,fullReader=false
+  const paint=()=>{
+   const pct=Math.min(100,Math.floor(total*100/size))
+   bar.value=6+86*total/size
+   title.textContent=pct===100?'正在准备精简版…':'正在打开精简版 · '+pct+'%'
+  }
+  async function load(){
+   while(next<size&&!whole&&!stopping){
+    const start=next,last=Math.min(size,start+step)-1
+    next=last+1
+    let pos=start,misses=0
+    while(pos<=last&&!whole&&!stopping){
+     const abort=new AbortController()
+     active.add(abort)
+     let timer
+     const renew=()=>{clearTimeout(timer);timer=setTimeout(()=>abort.abort(),15000)}
+     try{
+      renew()
+      const r=await fetch('./demo-d5c719c480ea78c2.bin',{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,headers:{Range:'bytes='+pos+'-'+last}})
+      if(r.status===200){
+       if(fullReader){abort.abort();return}
+       fullReader=true
+       try{
+        const reader=r.body.getReader(),full=new Uint8Array(size)
+        let n=0
+        for(;;){const piece=await reader.read();if(piece.done)break;full.set(piece.value,n);n+=piece.value.length;renew();bar.value=6+86*n/size}
+        if(n!==size)throw Error('length')
+        whole=true;dst.set(full);total=size;paint()
+        for(const other of active)if(other!==abort)other.abort()
+        return
+       }finally{if(!whole)fullReader=false}
+      }
+      if(r.status!==206||r.headers.get('content-range')!=='bytes '+pos+'-'+last+'/'+size)throw Error('range')
+      const reader=r.body.getReader()
+      while(pos<=last){
+       const part=await reader.read()
+       if(whole||stopping)return
+       if(part.done||!part.value.length||pos+part.value.length>last+1)throw Error('short')
+       dst.set(part.value,pos);pos+=part.value.length;total+=part.value.length;paint();renew()
+       if(pos>last)reader.releaseLock()
+      }
+     }catch(e){
+      if(whole||stopping)return
+      if(++misses>=4)throw e
+      await new Promise(done=>setTimeout(done,300*misses))
+     }finally{clearTimeout(timer);active.delete(abort)}
+    }
+   }
+  }
+  try{
+   await Promise.all(Array.from({length:6},load))
+   if(!whole&&total!==size)throw Error('download')
+  }finally{stopping=true;for(const ctrl of active)ctrl.abort()}
+  const buf=dst.buffer
   const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(0,12)},key,buf.slice(12))
   bar.value=96
   const html=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
